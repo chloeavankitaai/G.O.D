@@ -48,7 +48,8 @@ def _build_local_sglang_command(base_model: str, base_seed: int) -> str:
         f"python3 -m sglang.launch_server --model-path {base_model} "
         f"--host 0.0.0.0 --port {port} "
         f"--tensor-parallel-size {tensor_parallel} --dtype {dtype} "
-        f"--enable-deterministic-inference --random-seed {base_seed}"
+        f"--enable-deterministic-inference --random-seed {base_seed} "
+        f"{vcst.SGLANG_ENV_EVAL_EXTRA_CLI}"
     )
 
 
@@ -262,6 +263,7 @@ async def run_evaluation_local_environment(
     dataset_type: EnvironmentDatasetType,
     gpu_id: int = 0,
     eval_seed: int | None = None,
+    num_env_servers: int = vcst.ENV_EVAL_MAX_CONCURRENT_REQUESTS,
 ) -> DockerEvaluationResults:
     logger.info(f"Starting local Docker environment evaluation for {len(models)} repos: {models}")
     stream_sglang_logs = os.getenv("LOCAL_ENV_STREAM_SGLANG_LOGS", "0").strip().lower() in {"1", "true", "yes", "on"}
@@ -299,7 +301,7 @@ async def run_evaluation_local_environment(
     for repo in models:
         eval_id = str(uuid.uuid4())
         repo_name = repo.split("/")[-1]
-        env_logger = get_environment_logger(name=f"{repo_name}-{eval_id[:8]}", repo_id=repo, eval_id=eval_id, model=original_model)
+        env_logger = get_environment_logger(name=f"{repo_name}-{eval_id[:8]}", repo_id=repo, eval_id=eval_id, model=original_model, enable_console_output=True)
         local_env_server_port = int(os.getenv("LOCAL_ENV_SERVER_PORT", str(vcst.LOCAL_ENV_SERVER_PORT)))
 
         containers = {}
@@ -391,26 +393,31 @@ async def run_evaluation_local_environment(
             await asyncio.to_thread(wait_for_basilica_health, sglang_host_url, vcst.LOCAL_ENV_SGLANG_HEALTH_TIMEOUT)
             env_logger.info(f"SGLang ready at {sglang_host_url}")
 
-            env_logger.info(f"Starting environment container: {env_container_name}")
-            env_container = await asyncio.to_thread(
-                docker_client.containers.run,
-                env_image,
-                name=env_container_name,
-                detach=True,
-                network=vcst.LOCAL_ENV_DOCKER_NETWORK,
-                ports={"8000/tcp": local_env_server_port},
-                remove=False,
-            )
-            containers["env"] = env_container
+            env_host_urls = []
+            for i in range(num_env_servers):
+                port = local_env_server_port + i
+                name = f"{env_container_name}-{i}"
+                env_logger.info(f"Starting environment container {i+1}/{num_env_servers}: {name}")
+                env_container = await asyncio.to_thread(
+                    docker_client.containers.run,
+                    env_image,
+                    name=name,
+                    detach=True,
+                    network=vcst.LOCAL_ENV_DOCKER_NETWORK,
+                    ports={"8000/tcp": port},
+                    remove=False,
+                )
+                containers[f"env-{i}"] = env_container
+                env_host_urls.append(f"http://localhost:{port}")
 
-            env_host_url = f"http://localhost:{local_env_server_port}"
-            await asyncio.to_thread(wait_for_basilica_health, env_host_url, vcst.LOCAL_ENV_SERVER_HEALTH_TIMEOUT, "/health")
-            env_logger.info(f"Environment server ready at {env_host_url}")
+            for url in env_host_urls:
+                await asyncio.to_thread(wait_for_basilica_health, url, vcst.LOCAL_ENV_SERVER_HEALTH_TIMEOUT, "/health")
+                env_logger.info(f"Environment server ready at {url}")
 
             sglang_internal_url = f"http://{sglang_container_name}:{local_sglang_port}"
             avg_score = await _run_environment_evaluation(
                 sglang_internal_url,
-                env_host_url,
+                env_host_urls,
                 eval_seeds,
                 task_id_max,
                 vcst.ENV_EVAL_TEMPERATURE,
@@ -445,7 +452,7 @@ async def run_evaluation_local_environment(
 
 async def _run_environment_evaluation(
     sglang_url: str,
-    env_url: str,
+    env_urls: list[str] | str,
     eval_seeds: list[int],
     data_len_range: int,
     temperature: float,
@@ -454,6 +461,9 @@ async def _run_environment_evaluation(
     task_id_min: int = 0,
     env_payload_extra: dict | None = None,
 ) -> float:
+    if isinstance(env_urls, str):
+        env_urls = [env_urls]
+
     eval_list = []
     for seed in eval_seeds:
         rng = random.Random(seed)
@@ -465,6 +475,7 @@ async def _run_environment_evaluation(
     retry_statuses = {404, 500, 501}
 
     async def evaluate_single_task(session: aiohttp.ClientSession, seed: int, task_id: int, task_idx: int) -> dict | None:
+        env_url = env_urls[task_idx % len(env_urls)]
         payload = {
             "model": inference_model_name,
             "base_url": f"{sglang_url}/v1",

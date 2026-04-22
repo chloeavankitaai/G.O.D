@@ -10,18 +10,23 @@ import asyncio
 import subprocess
 import time
 
+import validator.core.constants as vcst
 from core.models.utility_models import EnvironmentDatasetType
-from validator.evaluation.docker_evaluation import run_evaluation_local_environment
+from validator.evaluation.local_evaluation import run_evaluation_local_environment
+
+# Override task timeout for local eval (production default is 60s, too tight for some games)
+vcst.ENV_EVAL_TASK_TIMEOUT = 90
 
 
 # --- Model Configuration ---
-BASE_MODEL_NAME = "Qwen/Qwen2.5-7B-Instruct"
-LORA_MODEL_NAME = None  # e.g. "your-org/your-lora-repo"
+BASE_MODEL_NAME = "mistralai/Mistral-7B-Instruct-v0.3"
+LORA_MODEL_NAME = "gradients-io-tournaments/tournament-tourn_768016249c31033a_20260420-7afb25f0-fc5c-4f37-951c-51915a25a676-5GU4Xkd3"
 
 # --- Evaluation Configuration ---
 GAME_TO_EVAL = "gin_rummy"
 RANDOM_SEED = 42
 GPU_ID = 0
+NUM_ENV_SERVERS = vcst.ENV_EVAL_MAX_CONCURRENT_REQUESTS
 
 async def run_evaluation() -> None:
     dataset_type = EnvironmentDatasetType(environment_name=GAME_TO_EVAL)
@@ -38,6 +43,7 @@ async def run_evaluation() -> None:
         dataset_type=dataset_type,
         gpu_id=GPU_ID,
         eval_seed=RANDOM_SEED,
+        num_env_servers=NUM_ENV_SERVERS,
     )
 
     result_obj = results.results.get(model_to_eval)
