@@ -19,11 +19,11 @@ vcst.ENV_EVAL_TASK_TIMEOUT = 90
 
 
 # --- Model Configuration ---
-BASE_MODEL_NAME = "mistralai/Mistral-7B-Instruct-v0.3"
-LORA_MODEL_NAME = "gradients-io-tournaments/tournament-tourn_768016249c31033a_20260420-7afb25f0-fc5c-4f37-951c-51915a25a676-5GU4Xkd3"
+BASE_MODEL_NAME = "codellama/CodeLlama-7b-Instruct-hf"
+LORA_MODEL_NAME = "gradients-io-tournaments/tournament-tourn_768016249c31033a_20260420-7f0c3b9e-9495-4029-89d5-0c7487a8de00-5GU4Xkd3"
 
 # --- Evaluation Configuration ---
-GAME_TO_EVAL = "gin_rummy"
+GAME_TO_EVAL = "liars_dice"
 RANDOM_SEED = 42
 GPU_ID = 0
 NUM_ENV_SERVERS = vcst.ENV_EVAL_MAX_CONCURRENT_REQUESTS

@@ -5,6 +5,7 @@ IMAGE_NAME="validator-env"
 DOCKERFILE="dockerfiles/validator-env.dockerfile"
 LOG_FILE="/tmp/eval_gin_rummy.log"
 HF_CACHE="/mnt/hf_cache"
+SGLANG_LORA_CACHE="/tmp/sglang_lora"
 GPU_ID="${GPU_ID:-0}"
 
 # --- Parse flags ---
@@ -39,6 +40,7 @@ docker run --rm \
   -e PYTHONUNBUFFERED=1 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v "${HF_CACHE}:${HF_CACHE}" \
+  -v "${SGLANG_LORA_CACHE}:${SGLANG_LORA_CACHE}" \
   -v "$(pwd):/app" \
   --network host \
   "$IMAGE_NAME" \
